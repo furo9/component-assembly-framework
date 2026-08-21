@@ -1,5 +1,4 @@
 export type RequestId = string;
-export type PortName = string;
 
 export type PortMeta = {
   requestId?: RequestId;

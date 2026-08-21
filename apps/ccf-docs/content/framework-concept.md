@@ -31,6 +31,8 @@ It has:
 
 A component may be small and focused, or it may wrap a larger internal system. The important point is that the rest of the project interacts with it through its declared boundary, not through its internals.
 
+Component message handlers are synchronous. Internal asynchronous work is declared by name and configuration, staged during a handler turn, and executed only after the host commits the returned state. Its success, failure, or timeout returns as another mailbox message.
+
 These constraints are a prerequisite for replayability, testing, and debugging. Without them, the framework cannot provide those features on its own and would have to rely on vendor-specific solutions.
 
 One of the main goals of the framework is to uniformize how components are connected, configured, tested, and debugged.
@@ -74,6 +76,8 @@ Host configuration is usually internal to the framework, but it can be exposed w
 Connectors and hosts have different responsibilities: connectors handle message flow between ports, while hosts handle lifecycle and runtime wrapping around a component instance.
 
 Hosts make replayability, debugging, and testing practical because they can record how a component reacted to messages.
+
+The host does not block the mailbox while an internal async request runs. It records the request and later enqueues its terminal outcome. During replay, the recorded outcome is delivered in its original mailbox order without executing the asynchronous implementation again.
 
 In the board analogy, the framework provides the circuitry, connectors move messages, and hosts are the supports that hold components in place and make them operational.
 

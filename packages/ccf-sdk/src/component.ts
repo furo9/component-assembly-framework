@@ -1,55 +1,115 @@
+import {
+  createAsyncRequestDefinitions,
+  type AnyAsyncRequestDefinition,
+  type AsyncRequestCallOptions,
+  type AsyncRequestDeclarations,
+  type AsyncRequestDefinitions,
+  type AsyncRequestDefinitionInput,
+  type AsyncRequestExecution,
+  type AsyncRequestOutcomes,
+} from "./async-request.js";
 import type {
-  PortDefinition,
-  PortRequestFromDefinition,
-  PortResponseFromDefinition,
+  PortDefinitions,
+  PortRequestFromDefinitions,
+  PortResponseFromDefinitions,
 } from "./port.js";
 
-export type DispatchEffect<Request> = {
-  kind: "dispatch";
-  request: Request;
-};
+export type ComponentMessage<
+  Ports extends PortDefinitions,
+  AsyncRequests extends AsyncRequestDeclarations,
+> = PortRequestFromDefinitions<Ports> | AsyncRequestOutcomes<AsyncRequests>;
 
-export type AsyncEffect<Request> = {
-  kind: "async";
-  run: () => Promise<Request>;
-};
-
-export type Effect<Request> = DispatchEffect<Request> | AsyncEffect<Request>;
-
-export type Transition<State, Response, Request> = {
-  state: State;
-  responses?: Response[];
-  effects?: Effect<Request>[];
+export type ComponentContext<
+  Ports extends PortDefinitions,
+  RequiredPorts extends PortDefinitions,
+  AsyncRequests extends AsyncRequestDeclarations,
+> = {
+  asyncRequests: AsyncRequestDefinitions<AsyncRequests>;
+  run: <
+    Definition extends AsyncRequestDefinitions<AsyncRequests>[
+      keyof AsyncRequestDefinitions<AsyncRequests>
+    ],
+  >(
+    asyncRequest: Definition,
+    input: AsyncRequestDefinitionInput<Definition>,
+    options?: AsyncRequestCallOptions,
+  ) => AsyncRequestExecution;
+  respond: (response: PortResponseFromDefinitions<Ports>) => void;
+  dispatch: (request: PortRequestFromDefinitions<Ports>) => void;
+  send: (request: PortRequestFromDefinitions<RequiredPorts>) => void;
 };
 
 export type ComponentDefinition<
   State,
-  Port extends PortDefinition<any, any>,
+  Ports extends PortDefinitions,
+  RequiredPorts extends PortDefinitions = [],
+  AsyncRequests extends AsyncRequestDeclarations = {},
   InitInput = void,
 > = {
   name: string;
-  port: Port;
+  ports: Ports;
+  requires: RequiredPorts;
+  asyncRequests: AsyncRequestDefinitions<AsyncRequests>;
   init: (input?: InitInput) => State;
-  update: (
+  handle: (
     state: State,
-    request: PortRequestFromDefinition<Port>,
-  ) => Transition<
-    State,
-    PortResponseFromDefinition<Port>,
-    PortRequestFromDefinition<Port>
-  >;
+    message: ComponentMessage<Ports, AsyncRequests>,
+    context: ComponentContext<Ports, RequiredPorts, AsyncRequests>,
+  ) => State;
 };
 
-export function dispatch<Request>(request: Request): DispatchEffect<Request> {
-  return { kind: "dispatch", request };
+type ComponentDeclaration<
+  State,
+  Ports extends PortDefinitions,
+  RequiredPorts extends PortDefinitions,
+  AsyncRequests extends AsyncRequestDeclarations,
+  InitInput,
+> = {
+  name: string;
+  ports: Ports;
+  requires?: RequiredPorts;
+  asyncRequests?: AsyncRequests;
+  init: (input?: InitInput) => State;
+  handle: (
+    state: State,
+    message: ComponentMessage<Ports, AsyncRequests>,
+    context: ComponentContext<Ports, RequiredPorts, AsyncRequests>,
+  ) => State;
+};
+
+export function defineComponent<
+  State,
+  const Ports extends PortDefinitions,
+  const RequiredPorts extends PortDefinitions = [],
+  const AsyncRequests extends AsyncRequestDeclarations = {},
+  InitInput = void,
+>(
+  declaration: ComponentDeclaration<
+    State,
+    Ports,
+    RequiredPorts,
+    AsyncRequests,
+    InitInput
+  >,
+): ComponentDefinition<State, Ports, RequiredPorts, AsyncRequests, InitInput> {
+  const asyncRequests = createAsyncRequestDefinitions(
+    declaration.asyncRequests ?? ({} as AsyncRequests),
+  );
+
+  return {
+    name: declaration.name,
+    ports: declaration.ports,
+    requires: declaration.requires ?? ([] as unknown as RequiredPorts),
+    asyncRequests,
+    init: declaration.init,
+    handle: declaration.handle,
+  };
 }
 
-export function asyncEffect<Request>(run: () => Promise<Request>): AsyncEffect<Request> {
-  return { kind: "async", run };
-}
-
-export function defineComponent<State, Port extends PortDefinition<any, any>, InitInput = void>(
-  definition: ComponentDefinition<State, Port, InitInput>,
-): ComponentDefinition<State, Port, InitInput> {
-  return definition;
-}
+export type StagedAsyncRequest = {
+  definition: AnyAsyncRequestDefinition;
+  executionId: string;
+  input: unknown;
+  timeout?: number;
+  correlationId: string;
+};

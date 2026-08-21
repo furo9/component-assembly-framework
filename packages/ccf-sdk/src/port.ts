@@ -1,4 +1,4 @@
-import { createRequestId, type PortMeta, type PortName } from "./shared.js";
+import { createRequestId, type PortMeta } from "./shared.js";
 
 export type PortRequestDefinition<
   Payload,
@@ -11,12 +11,11 @@ export type PortRequestDefinition<
 export type PortContract = Record<string, PortRequestDefinition<any, any>>;
 
 export type PortRequest<
-  Port extends PortName,
   Action extends string,
   Payload,
 > = {
   kind: "request";
-  port: Port;
+  port: symbol;
   action: Action;
   requestId: string;
   correlationId?: string;
@@ -24,13 +23,12 @@ export type PortRequest<
 };
 
 export type PortResponse<
-  Port extends PortName,
   RequestAction extends string,
   Action extends string,
   Payload,
 > = {
   kind: "response";
-  port: Port;
+  port: symbol;
   requestAction: RequestAction;
   action: Action;
   requestId: string;
@@ -38,20 +36,13 @@ export type PortResponse<
   payload: Payload;
 };
 
-export type PortRequestUnion<
-  Name extends PortName,
-  Contract extends PortContract,
-> = {
-  [Action in keyof Contract & string]: PortRequest<Name, Action, Contract[Action]["payload"]>;
+export type PortRequestUnion<Contract extends PortContract> = {
+  [Action in keyof Contract & string]: PortRequest<Action, Contract[Action]["payload"]>;
 }[keyof Contract & string];
 
-export type PortResponseUnion<
-  Name extends PortName,
-  Contract extends PortContract,
-> = {
+export type PortResponseUnion<Contract extends PortContract> = {
   [RequestAction in keyof Contract & string]: {
     [Action in keyof Contract[RequestAction]["responses"] & string]: PortResponse<
-      Name,
       RequestAction,
       Action,
       Contract[RequestAction]["responses"][Action]
@@ -59,37 +50,53 @@ export type PortResponseUnion<
   }[keyof Contract[RequestAction]["responses"] & string];
 }[keyof Contract & string];
 
-export type PortDefinition<Name extends PortName, Contract extends PortContract = PortContract> = {
-  name: Name;
+export type PortDefinition<Contract extends PortContract = PortContract> = {
+  isRequest: (message: unknown) => message is PortRequestUnion<Contract>;
   request: <Action extends keyof Contract & string>(
     action: Action,
     payload: Contract[Action]["payload"],
     meta?: PortMeta,
-  ) => PortRequest<Name, Action, Contract[Action]["payload"]>;
+  ) => PortRequest<Action, Contract[Action]["payload"]>;
   response: <RequestAction extends keyof Contract & string, Action extends keyof Contract[RequestAction]["responses"] & string>(
-    request: PortRequest<Name, RequestAction, Contract[RequestAction]["payload"]>,
+    request: PortRequest<RequestAction, Contract[RequestAction]["payload"]>,
     action: Action,
     payload: Contract[RequestAction]["responses"][Action],
     meta?: PortMeta,
-  ) => PortResponse<Name, RequestAction, Action, Contract[RequestAction]["responses"][Action]>;
+  ) => PortResponse<RequestAction, Action, Contract[RequestAction]["responses"][Action]>;
 };
 
-export type PortRequestFromDefinition<Port extends PortDefinition<any, any>> =
-  Port extends PortDefinition<infer Name, infer Contract>
-    ? PortRequestUnion<Name, Contract>
+export type PortRequestFromDefinition<Port extends PortDefinition<any>> =
+  Port extends PortDefinition<infer Contract>
+    ? PortRequestUnion<Contract>
     : never;
 
-export type PortResponseFromDefinition<Port extends PortDefinition<any, any>> =
-  Port extends PortDefinition<infer Name, infer Contract>
-    ? PortResponseUnion<Name, Contract>
+export type PortResponseFromDefinition<Port extends PortDefinition<any>> =
+  Port extends PortDefinition<infer Contract>
+    ? PortResponseUnion<Contract>
     : never;
 
-export function definePort<
-  Contract extends PortContract = PortContract,
-  Name extends PortName = PortName,
->(name: Name): PortDefinition<Name, Contract> {
+export type PortDefinitions = readonly PortDefinition<any>[];
+
+export type PortRequestFromDefinitions<Ports extends PortDefinitions> =
+  PortRequestFromDefinition<Ports[number]>;
+
+export type PortResponseFromDefinitions<Ports extends PortDefinitions> =
+  PortResponseFromDefinition<Ports[number]>;
+
+export function definePort<Contract extends PortContract = PortContract>(): PortDefinition<Contract> {
+  const port = Symbol();
+
   return {
-    name,
+    isRequest(message): message is PortRequestUnion<Contract> {
+      return (
+        typeof message === "object" &&
+        message !== null &&
+        "kind" in message &&
+        message.kind === "request" &&
+        "port" in message &&
+        message.port === port
+      );
+    },
     request<Action extends keyof Contract & string>(
       action: Action,
       payload: Contract[Action]["payload"],
@@ -97,7 +104,7 @@ export function definePort<
     ) {
       return {
         kind: "request",
-        port: name,
+        port,
         action,
         requestId: meta.requestId ?? createRequestId(),
         correlationId: meta.correlationId,
@@ -105,14 +112,18 @@ export function definePort<
       };
     },
     response<RequestAction extends keyof Contract & string, Action extends keyof Contract[RequestAction]["responses"] & string>(
-      request: PortRequest<Name, RequestAction, Contract[RequestAction]["payload"]>,
+      request: PortRequest<RequestAction, Contract[RequestAction]["payload"]>,
       action: Action,
       payload: Contract[RequestAction]["responses"][Action],
       meta: PortMeta = {},
     ) {
+      if (request.port !== port) {
+        throw new Error("Cannot create a response for a request from another port");
+      }
+
       return {
         kind: "response",
-        port: name,
+        port,
         requestAction: request.action,
         action,
         requestId: meta.requestId ?? createRequestId(),

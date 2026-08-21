@@ -1,65 +1,93 @@
 # SDK scenarios
 
-These snippets assume the `counterPort` setup from the API page.
+These snippets use the `counterPort` and component APIs from the API page.
 
-## Store-like counter
+## Updating state
 
-Use the SDK like a state container when the component mostly transforms state from requests.
+The host retains state between messages. The handler only returns the next state.
 
 ```ts
-const counterPort = definePort<{
-    increment: { payload: { by: number }; responses: { changed: { count: number } } };
-    reset: { payload: { reason: string }; responses: { changed: { count: number } } };
-    load: { payload: { userId: string }; responses: {} };
-    loaded: { payload: { count: number }; responses: { changed: { count: number } } };
+const host = createHost(counter);
+
+await host.send(counterPort.request("increment", { by: 2 }));
+await host.send(counterPort.request("increment", { by: 3 }));
+
+host.getState(); // { count: 5 }
+```
+
+## Emitting a response
+
+Use `respond` to stage a typed response during the handler turn.
+
+```ts
+handle(state, message, { respond }) {
+  if (counterPort.isRequest(message) && message.action === "increment") {
+    const count = state.count + message.payload.by;
+    respond(counterPort.response(message, "changed", { count }));
+    return { count };
   }
->("counter");
 
-const next = counter.update(state, counterPort.request("increment", { by: 2 }));
-```
-
-The `request` value is inferred from the component's port.
-
-## Component loop flow
-
-Use it like a component loop when requests move the component through explicit phases.
-
-```ts
-case "counter":
-  switch (request.action) {
-    case "load":
-      return {
-        state: { ...state, loading: true },
-        effects: [asyncEffect(async () => counterPort.request("loaded", { count: 42 }))],
-      };
-  }
-```
-
-## React-like component flow
-
-Use it like a function component when the request is the input and the returned transition is the output.
-
-```ts
-const view = (state, request) => ({
-  state,
-  responses: [counterPort.response(request, "changed", { count: state.count })],
-});
-```
-
-## Port-aware routing
-
-Use separate ports when different callers reach the same component.
-
-```ts
-switch (request.port) {
-  case "counter":
+  return state;
 }
 ```
 
-## Async chaining
+## Dispatching an internal message
 
-Use dispatch when one request should trigger another request without leaving the component loop.
+Use `dispatch` when a component request should be processed again through the same mailbox without asynchronous work.
 
 ```ts
-effects: [dispatch(counterPort.request("load", { userId: "user-123" }))]
+handle(state, message, { dispatch }) {
+  if (counterPort.isRequest(message) && message.action === "resetTwice") {
+    dispatch(counterPort.request("reset", {}));
+  }
+
+  return state;
+}
 ```
+
+## Running internal async work
+
+Use a named declaration for work that leaves the synchronous handler turn.
+
+```ts
+asyncRequests: {
+  loadCount: {
+    timeout: 5_000,
+    execute: async (
+      { userId }: { userId: string },
+      { signal }: { signal: AbortSignal },
+    ) => {
+      return fetchCount(userId, signal);
+    },
+  },
+}
+```
+
+Trigger it through the handler context:
+
+```ts
+const execution = run(asyncRequests.loadCount, { userId });
+
+return {
+  ...state,
+  loading: true,
+  pendingExecutionId: execution.id,
+};
+```
+
+The result later arrives as a mailbox message and is recognized through `succeeded`, `failed`, or `timedOut`.
+
+## Avoiding stale results
+
+Store the execution ID when starting work and compare it when applying an outcome:
+
+```ts
+if (
+  asyncRequests.loadCount.succeeded(message) &&
+  message.executionId === state.pendingExecutionId
+) {
+  return { ...state, count: message.value, pendingExecutionId: null };
+}
+```
+
+This keeps delayed or superseded outcomes from changing current state.

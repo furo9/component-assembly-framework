@@ -18,10 +18,16 @@ The project focuses on AI-assisted development by making component boundaries, p
 
 ## Status
 
-This repository currently captures the concept and direction of the framework.
+This repository contains the first SDK slice: typed ports, synchronous component handlers, named async requests, and an in-memory host that runs the component mailbox.
 
 ## Documentation
 
 The markdown documentation lives in [`apps/ccf-docs/content/`](apps/ccf-docs/content/).
 
 The example packages live in [`examples/`](examples/).
+
+Run the minimal two-component app with:
+
+```sh
+pnpm example:simple-app
+```

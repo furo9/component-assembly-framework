@@ -19,12 +19,6 @@ type CounterPortContract = {
     payload: { userId: string };
     responses: {};
   };
-  loaded: {
-    payload: { count: number };
-    responses: {
-      changed: { count: number };
-    };
-  };
 };
 
-export const counterPort = definePort<CounterPortContract>("counter");
+export const counterPort = definePort<CounterPortContract>();

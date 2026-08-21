@@ -1,0 +1,15 @@
+{
+  "name": "@furo9/ccf-runtime",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@furo9/ccf-sdk": "workspace:*"
+  },
+  "files": [
+    "src"
+  ]
+}

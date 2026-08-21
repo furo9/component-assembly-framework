@@ -1,0 +1,12 @@
+{
+  "name": "@furo9/ccf-example-simple-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts"
+  },
+  "dependencies": {
+    "@furo9/ccf-runtime": "workspace:*",
+    "@furo9/ccf-sdk": "workspace:*"
+  }
+}

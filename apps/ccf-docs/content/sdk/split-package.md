@@ -1,19 +1,19 @@
 # Split package
 
-This pattern keeps the port contract in one package and the component implementation in another.
+This pattern keeps a public port contract in one package and the component implementation in another.
 
 ## Port package
 
-The port package owns the request and response shapes.
+The port package owns request and response shapes.
 
 ```ts
 // examples/counter-port/src/index.ts
-export const counterPort = definePort<CounterPortContract>("counter");
+export const counterPort = definePort<CounterPortContract>();
 ```
 
 ## Component package
 
-The component package imports the port contract and uses it for request typing and response creation.
+The component imports its port objects and uses them for request recognition and response creation.
 
 ```ts
 // examples/counter-component/src/counter.ts
@@ -21,27 +21,28 @@ import { counterPort } from "@furo9/ccf-example-counter-port";
 
 export const counterComponent = defineComponent({
   name: "counter",
-  port: counterPort,
-  update(state, request) {
-    switch (request.action) {
-      case "increment":
-        return {
-          state: { ...state, count: state.count + request.payload.by },
-          responses: [counterPort.response(request, "changed", { count: state.count + request.payload.by })],
-        };
+  ports: [counterPort],
+  init: () => ({ count: 0 }),
+  handle(state, message, { respond }) {
+    if (counterPort.isRequest(message) && message.action === "increment") {
+      const count = state.count + message.payload.by;
+      respond(counterPort.response(message, "changed", { count }));
+      return { count };
     }
+
+    return state;
   },
 });
 ```
 
-The component package only imports the port object. The SDK derives request and response typing from that port when the component is defined.
+Each imported object is a port's runtime identity. Components list all accepted ports in `ports`, and connectors use those objects directly instead of coordinating on repeated string names.
 
-The response helper receives the originating request, so each response stays attached to the request that produced it.
+Async request declarations remain private to the component package. They do not expand the public port contract.
 
 ## Why this is useful
 
-- The port contract becomes reusable
-- Component code only depends on typed contract data
-- A different component package can implement the same port later
-- Requests, responses, and actions stay aligned across packages
-- The contract can stay plain JavaScript-friendly while immutability remains a usage rule
+- The public port contract is reusable
+- Components depend on typed contract data rather than another implementation
+- Alternative components can implement the same port
+- Internal async work remains an implementation detail
+- Requests and responses remain aligned across packages
