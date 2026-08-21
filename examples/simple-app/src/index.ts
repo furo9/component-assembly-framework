@@ -11,7 +11,7 @@ const counterPort = definePort<{
 const logPort = definePort<{
   write: {
     payload: { message: string };
-    responses: {};
+    responses: { written: { message: string } };
   };
 }>();
 
@@ -19,16 +19,20 @@ const counter = defineComponent({
   name: "counter",
   ports: [counterPort],
   requires: [logPort],
-  init: () => ({ count: 0 }),
+  init: () => ({ count: 0, lastLog: null as string | null }),
   handle(state, message, { respond, send }) {
-    if (!counterPort.isRequest(message)) {
-      return state;
+    if (counterPort.isRequest(message)) {
+      const count = state.count + message.payload.by;
+      respond(counterPort.response(message, "changed", { count }));
+      send(logPort.request("write", { message: `Counter changed to ${count}` }));
+      return { ...state, count };
     }
 
-    const count = state.count + message.payload.by;
-    respond(counterPort.response(message, "changed", { count }));
-    send(logPort.request("write", { message: `Counter changed to ${count}` }));
-    return { count };
+    if (logPort.isResponse(message) && message.action === "written") {
+      return { ...state, lastLog: message.payload.message };
+    }
+
+    return state;
   },
 });
 
@@ -36,11 +40,16 @@ const logger = defineComponent({
   name: "logger",
   ports: [logPort],
   init: () => ({ messages: [] as string[] }),
-  handle(state, message) {
+  handle(state, message, { respond }) {
     if (!logPort.isRequest(message)) {
       return state;
     }
 
+    respond(
+      logPort.response(message, "written", {
+        message: message.payload.message,
+      }),
+    );
     return { messages: [...state.messages, message.payload.message] };
   },
 });

@@ -78,9 +78,10 @@ export type HostOptions<
   onResponse?: (response: Response, message: Message) => void;
 };
 
-export type ComponentHost<State, Request, Response> = {
+export type ComponentHost<State, Request, Response, IncomingResponse = never> = {
   getState: () => State;
   send: (request: Request) => Promise<Response[]>;
+  deliverResponse: (response: IncomingResponse) => Promise<Response[]>;
   deliverAsyncOutcome: (outcome: AnyAsyncRequestOutcome) => Promise<Response[]>;
   waitForIdle: () => Promise<void>;
 };
@@ -112,7 +113,7 @@ export function createHost<
   >,
   options: HostOptions<
     State,
-    ComponentMessage<Ports, AsyncRequests>,
+    ComponentMessage<Ports, AsyncRequests, RequiredPorts>,
     PortResponseFromDefinitions<Ports>,
     PortRequestFromDefinitions<RequiredPorts>,
     InitInput
@@ -120,12 +121,14 @@ export function createHost<
 ): ComponentHost<
   State,
   PortRequestFromDefinitions<Ports>,
-  PortResponseFromDefinitions<Ports>
+  PortResponseFromDefinitions<Ports>,
+  PortResponseFromDefinitions<RequiredPorts>
 > {
   type Request = PortRequestFromDefinitions<Ports>;
   type Response = PortResponseFromDefinitions<Ports>;
   type OutgoingRequest = PortRequestFromDefinitions<RequiredPorts>;
-  type Message = ComponentMessage<Ports, AsyncRequests>;
+  type IncomingResponse = PortResponseFromDefinitions<RequiredPorts>;
+  type Message = ComponentMessage<Ports, AsyncRequests, RequiredPorts>;
 
   let state = component.init(options.init);
   let pending = Promise.resolve();
@@ -181,6 +184,12 @@ export function createHost<
         !component.ports.some((port) => port.isRequest(message))
       ) {
         throw new Error("Cannot send a request from another port to this host");
+      }
+      if (
+        message.kind === "response" &&
+        !component.requires.some((port) => port.isResponse(message))
+      ) {
+        throw new Error("Cannot deliver a response from an undeclared required port");
       }
 
       const stagedAsyncRequests: StagedAsyncRequest[] = [];
@@ -389,6 +398,9 @@ export function createHost<
     getState: () => state,
     send(request) {
       return enqueue(request as Message);
+    },
+    deliverResponse(response: IncomingResponse) {
+      return enqueue(response as Message);
     },
     deliverAsyncOutcome(outcome) {
       const pendingRequest = pendingAsyncRequests.get(outcome.executionId);

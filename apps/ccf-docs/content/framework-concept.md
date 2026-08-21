@@ -47,6 +47,8 @@ A connector is the manifest-level link that binds compatible ports together.
 
 Communication flows through connectors in practice.
 
+Connectors route requests to providers and return a provider's terminal response to the mailbox of the component that made the request. Response correlation is framework-managed, so components do not reference provider instances directly.
+
 Ports are the only way one component may reach another component.
 
 Component implementations declare ports, but they do not choose their own dependencies.

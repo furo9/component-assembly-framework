@@ -10,6 +10,10 @@ export type PortRequestDefinition<
 
 export type PortContract = Record<string, PortRequestDefinition<any, any>>;
 
+export type PortResponseMeta = {
+  requestId?: string;
+};
+
 export type PortRequest<
   Action extends string,
   Payload,
@@ -52,6 +56,7 @@ export type PortResponseUnion<Contract extends PortContract> = {
 
 export type PortDefinition<Contract extends PortContract = PortContract> = {
   isRequest: (message: unknown) => message is PortRequestUnion<Contract>;
+  isResponse: (message: unknown) => message is PortResponseUnion<Contract>;
   request: <Action extends keyof Contract & string>(
     action: Action,
     payload: Contract[Action]["payload"],
@@ -61,7 +66,7 @@ export type PortDefinition<Contract extends PortContract = PortContract> = {
     request: PortRequest<RequestAction, Contract[RequestAction]["payload"]>,
     action: Action,
     payload: Contract[RequestAction]["responses"][Action],
-    meta?: PortMeta,
+    meta?: PortResponseMeta,
   ) => PortResponse<RequestAction, Action, Contract[RequestAction]["responses"][Action]>;
 };
 
@@ -97,6 +102,16 @@ export function definePort<Contract extends PortContract = PortContract>(): Port
         message.port === port
       );
     },
+    isResponse(message): message is PortResponseUnion<Contract> {
+      return (
+        typeof message === "object" &&
+        message !== null &&
+        "kind" in message &&
+        message.kind === "response" &&
+        "port" in message &&
+        message.port === port
+      );
+    },
     request<Action extends keyof Contract & string>(
       action: Action,
       payload: Contract[Action]["payload"],
@@ -115,7 +130,7 @@ export function definePort<Contract extends PortContract = PortContract>(): Port
       request: PortRequest<RequestAction, Contract[RequestAction]["payload"]>,
       action: Action,
       payload: Contract[RequestAction]["responses"][Action],
-      meta: PortMeta = {},
+      meta: PortResponseMeta = {},
     ) {
       if (request.port !== port) {
         throw new Error("Cannot create a response for a request from another port");
@@ -127,7 +142,7 @@ export function definePort<Contract extends PortContract = PortContract>(): Port
         requestAction: request.action,
         action,
         requestId: meta.requestId ?? createRequestId(),
-        correlationId: meta.correlationId ?? request.requestId,
+        correlationId: request.requestId,
         payload,
       };
     },

@@ -24,6 +24,23 @@ const counter = defineComponent({
 });
 ```
 
+Required-port responses return through the same component mailbox:
+
+```ts
+handle(state, message, { send }) {
+  if (counterPort.isRequest(message)) {
+    send(logPort.request("write", { message: "Count changed" }));
+    return state;
+  }
+
+  if (logPort.isResponse(message) && message.action === "written") {
+    return { ...state, lastLog: message.payload.message };
+  }
+
+  return state;
+}
+```
+
 The app connects required ports to providers using component and port objects:
 
 ```ts
@@ -34,6 +51,8 @@ const app = createApp({
 ```
 
 Each required port must have exactly one connector. The target component must provide the same port object.
+
+When the provider calls `respond`, the runtime uses the response correlation ID to return it to the component that sent the request. A routed request can produce zero or one terminal response. A second response is rejected.
 
 ## Sending a request
 
@@ -49,7 +68,7 @@ console.log(app.getState(counter));
 console.log(app.getState(logger));
 ```
 
-`waitForIdle` waits for component mailboxes, routed deliveries, and internal async requests to settle.
+`waitForIdle` waits for component mailboxes, routed request-response chains, and internal async requests to settle. Responses produced after internal async work follow the same return path.
 
 ## Running the example
 

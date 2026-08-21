@@ -17,7 +17,7 @@ type AnyComponent = {
   init: (...args: any[]) => any;
   handle: (...args: any[]) => any;
 };
-type AnyHost = ComponentHost<any, any, any>;
+type AnyHost = ComponentHost<any, any, any, any>;
 
 export type Connector = {
   source: AnyComponent;
@@ -68,7 +68,18 @@ export function createApp<const Components extends readonly AnyComponent[]>(
   const connectors = options.connectors ?? [];
   const hosts = new Map<AnyComponent, AnyHost>();
   const deliveries = new Set<Promise<unknown>>();
+  const pendingResponses = new Map<
+    string,
+    {
+      source: AnyComponent;
+      target: AnyComponent;
+      port: PortDefinition<any>;
+      requestAction: string;
+    }
+  >();
+  const completedResponses = new Set<string>();
   const errors: unknown[] = [];
+  let deliveryGeneration = 0;
 
   validateConnectors(components, connectors);
 
@@ -79,6 +90,19 @@ export function createApp<const Components extends readonly AnyComponent[]>(
     } catch {
       // Error observers cannot interrupt message routing.
     }
+  };
+
+  const trackDelivery = (delivery: Promise<unknown>, onFailure?: () => void) => {
+    deliveryGeneration += 1;
+    deliveries.add(delivery);
+    void delivery.then(
+      () => deliveries.delete(delivery),
+      (error) => {
+        deliveries.delete(delivery);
+        onFailure?.();
+        reportError(error);
+      },
+    );
   };
 
   for (const component of components) {
@@ -104,18 +128,63 @@ export function createApp<const Components extends readonly AnyComponent[]>(
             return;
           }
 
+          const routedRequest = request as { requestId: string; action: string };
+          if (
+            pendingResponses.has(routedRequest.requestId) ||
+            completedResponses.has(routedRequest.requestId)
+          ) {
+            reportError(new Error("A request with this ID is already in use"));
+            return;
+          }
+
+          const requestId = routedRequest.requestId;
+          pendingResponses.set(requestId, {
+            source: component,
+            target: connector.target,
+            port: connector.port,
+            requestAction: routedRequest.action,
+          });
+
           const delivery = target.send(request);
-          deliveries.add(delivery);
-          void delivery.then(
-            () => deliveries.delete(delivery),
-            (error) => {
-              deliveries.delete(delivery);
-              reportError(error);
-            },
-          );
+          trackDelivery(delivery, () => pendingResponses.delete(requestId));
         },
         onResponse(response: unknown) {
-          options.onResponse?.(response, component);
+          try {
+            options.onResponse?.(response, component);
+          } catch (error) {
+            reportError(error);
+          }
+          const routedResponse = response as {
+            correlationId: string;
+            requestAction: string;
+          };
+          const route = pendingResponses.get(routedResponse.correlationId);
+          if (route === undefined) {
+            if (completedResponses.has(routedResponse.correlationId)) {
+              reportError(new Error("A terminal response was already delivered"));
+            }
+            return;
+          }
+          if (
+            route.target !== component ||
+            route.requestAction !== routedResponse.requestAction ||
+            !route.port.isResponse(response)
+          ) {
+            pendingResponses.delete(routedResponse.correlationId);
+            reportError(new Error("Response does not match its pending request route"));
+            return;
+          }
+
+          const source = hosts.get(route.source);
+          if (source === undefined) {
+            pendingResponses.delete(routedResponse.correlationId);
+            reportError(new Error("Response target component is not running"));
+            return;
+          }
+
+          pendingResponses.delete(routedResponse.correlationId);
+          completedResponses.add(routedResponse.correlationId);
+          trackDelivery(source.deliverResponse(response));
         },
       }) as AnyHost,
     );
@@ -137,10 +206,17 @@ export function createApp<const Components extends readonly AnyComponent[]>(
       return host.getState() as State;
     },
     async waitForIdle() {
-      do {
+      for (;;) {
+        const generation = deliveryGeneration;
         await Promise.all([...hosts.values()].map((host) => host.waitForIdle()));
         await Promise.allSettled([...deliveries]);
-      } while (deliveries.size > 0);
+        if (generation === deliveryGeneration && deliveries.size === 0) {
+          break;
+        }
+      }
+
+      pendingResponses.clear();
+      completedResponses.clear();
 
       if (errors.length > 0) {
         throw new AggregateError(errors.splice(0), "App routing failed");

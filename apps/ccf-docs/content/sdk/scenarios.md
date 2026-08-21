@@ -45,6 +45,18 @@ handle(state, message, { dispatch }) {
 }
 ```
 
+## Receiving a dependency response
+
+A response from a required port returns as a later mailbox message:
+
+```ts
+if (profilePort.isResponse(message) && message.action === "found") {
+  return { ...state, profile: message.payload.profile };
+}
+```
+
+The handler remains synchronous. It does not await the component that provides the required port.
+
 ## Running internal async work
 
 Use a named declaration for work that leaves the synchronous handler turn.

@@ -16,8 +16,12 @@ import type {
 
 export type ComponentMessage<
   Ports extends PortDefinitions,
-  AsyncRequests extends AsyncRequestDeclarations,
-> = PortRequestFromDefinitions<Ports> | AsyncRequestOutcomes<AsyncRequests>;
+  AsyncRequests extends AsyncRequestDeclarations = {},
+  RequiredPorts extends PortDefinitions = [],
+> =
+  | PortRequestFromDefinitions<Ports>
+  | PortResponseFromDefinitions<RequiredPorts>
+  | AsyncRequestOutcomes<AsyncRequests>;
 
 export type ComponentContext<
   Ports extends PortDefinitions,
@@ -53,7 +57,7 @@ export type ComponentDefinition<
   init: (input?: InitInput) => State;
   handle: (
     state: State,
-    message: ComponentMessage<Ports, AsyncRequests>,
+    message: ComponentMessage<Ports, AsyncRequests, RequiredPorts>,
     context: ComponentContext<Ports, RequiredPorts, AsyncRequests>,
   ) => State;
 };
@@ -72,7 +76,7 @@ type ComponentDeclaration<
   init: (input?: InitInput) => State;
   handle: (
     state: State,
-    message: ComponentMessage<Ports, AsyncRequests>,
+    message: ComponentMessage<Ports, AsyncRequests, RequiredPorts>,
     context: ComponentContext<Ports, RequiredPorts, AsyncRequests>,
   ) => State;
 };

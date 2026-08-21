@@ -67,6 +67,37 @@ const component = defineComponent({
 
 Port objects provide the association. Components do not repeat port names or manually build a request union.
 
+## Handling required-port responses
+
+Requests sent through a required port can return a response as a later mailbox message.
+
+```ts
+const component = defineComponent({
+  name: "consumer",
+  ports: [consumerPort],
+  requires: [dataPort],
+  init: () => ({ value: null as string | null }),
+  handle(state, message, { send }) {
+    if (consumerPort.isRequest(message)) {
+      send(dataPort.request("read", { key: message.payload.key }));
+      return state;
+    }
+
+    if (
+      dataPort.isResponse(message) &&
+      message.requestAction === "read" &&
+      message.action === "found"
+    ) {
+      return { value: message.payload.value };
+    }
+
+    return state;
+  },
+});
+```
+
+`isResponse` narrows the message to that port's response union. Response correlation is created automatically from the request being answered.
+
 ## Declaring async requests
 
 Async requests are named, internal component capabilities. Their implementation and default configuration live in the component declaration.

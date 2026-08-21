@@ -25,6 +25,13 @@ const controlPort = definePort<{
   };
 }>();
 
+const dependencyPort = definePort<{
+  calculate: {
+    payload: { value: number };
+    responses: { calculated: { value: number } };
+  };
+}>();
+
 let delayedAddExecutions = 0;
 
 const testAsyncRequests = {
@@ -62,6 +69,7 @@ type TestState = {
 const testComponent = defineComponent({
   name: "test",
   ports: [testPort, controlPort],
+  requires: [dependencyPort],
   asyncRequests: testAsyncRequests,
   init: (): TestState => ({ value: 0, status: "idle", pending: null }),
   handle(state, message, { asyncRequests, dispatch, respond, run }): TestState {
@@ -97,6 +105,14 @@ const testComponent = defineComponent({
           value: message.payload.value,
         }),
       );
+      return { ...state, value: message.payload.value };
+    }
+
+    if (
+      dependencyPort.isResponse(message) &&
+      message.requestAction === "calculate" &&
+      message.action === "calculated"
+    ) {
       return { ...state, value: message.payload.value };
     }
 
@@ -154,6 +170,38 @@ test("accepts requests from every declared component port", async () => {
 
   assert.equal(host.getState().value, 7);
   assert.deepEqual(responses.map((response) => response.payload), [{ value: 7 }]);
+});
+
+test("delivers required-port responses through the mailbox", async () => {
+  const host = createHost(testComponent);
+  const request = dependencyPort.request(
+    "calculate",
+    { value: 3 },
+    { requestId: "calculate-1" },
+  );
+
+  await host.deliverResponse(
+    dependencyPort.response(request, "calculated", { value: 6 }),
+  );
+
+  assert.equal(host.getState().value, 6);
+});
+
+test("rejects responses from undeclared required ports", async () => {
+  const otherPort = definePort<{
+    calculate: {
+      payload: { value: number };
+      responses: { calculated: { value: number } };
+    };
+  }>();
+  const request = otherPort.request("calculate", { value: 3 });
+
+  await assert.rejects(
+    createHost(testComponent).deliverResponse(
+      otherPort.response(request, "calculated", { value: 6 }),
+    ),
+    /undeclared required port/,
+  );
 });
 
 test("executes a declared async request after committing state", async () => {
